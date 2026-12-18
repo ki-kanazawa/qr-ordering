@@ -27,6 +27,7 @@ a { color: inherit; text-decoration: none; }
 .brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 13px; background: var(--green); color: white; font-size: 19px; }
 .top-actions { display: flex; align-items: center; gap: 10px; }
 .table-pill, .quiet-button { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); border-radius: 999px; padding: 9px 14px; background: var(--paper); color: var(--ink); font-size: 13px; font-weight: 600; }
+.mini-app-badge { border: 1px solid #b7d9c4; border-radius: 999px; padding: 7px 10px; background: #edf7f0; color: #276442; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .quiet-button { background: transparent; }
 button:disabled { cursor: not-allowed; opacity: .6; }
 .table-session-notice { display: grid; gap: 5px; padding: 13px 16px; margin: 18px 0; border: 1px solid #d7e2bc; border-radius: 13px; background: #f1f5e7; color: var(--ink); font-size: 13px; }
@@ -105,11 +106,8 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .order-number { text-align: center; }
 .order-number h2 { margin: 0; font-size: 22px; }
 .order-number p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
-.status-track { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
-.status-step { position: relative; text-align: center; color: #a8b0aa; font-size: 11px; }
-.status-step::before { content: ""; display: block; width: 11px; height: 11px; margin: 0 auto 7px; border: 2px solid #d9ddd8; border-radius: 50%; background: white; }
-.status-step.done { color: var(--green); }
-.status-step.done::before { border-color: var(--green); background: var(--green); }
+.customer-order-status { padding: 13px 16px; border: 1px solid #d7e2bc; border-radius: 12px; background: #f1f5e7; color: var(--green); font-size: 16px; font-weight: 800; text-align: center; }
+.customer-order-status.served { border-color: #c9ded5; background: #edf6f1; }
 .order-summary { padding: 14px; border-radius: 13px; background: #f7f5ee; }
 .order-summary-row { display: flex; justify-content: space-between; gap: 10px; margin: 6px 0; color: #64716a; font-size: 12px; }
 .order-summary-row.total { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--ink); font-size: 14px; font-weight: 800; }
@@ -129,6 +127,11 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .admin-tabs { display: flex; gap: 8px; margin-bottom: 23px; overflow-x: auto; }
 .admin-tab { border: 1px solid transparent; border-radius: 10px; padding: 10px 15px; background: transparent; color: #758079; font-size: 13px; white-space: nowrap; }
 .admin-tab.active { border-color: #dce6dd; background: white; color: var(--green); font-weight: 700; }
+.admin-notification-count { display: inline-grid; min-width: 19px; height: 19px; place-items: center; margin-left: 7px; padding: 0 5px; border-radius: 999px; background: #c64c35; color: white; font-size: 11px; font-weight: 800; }
+.admin-checkout-notice { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; margin: -8px 0 18px; border: 1px solid #edc4a0; border-radius: 12px; background: #fff5e9; color: #794522; }
+.admin-checkout-notice > span { display: grid; gap: 4px; }
+.admin-checkout-notice > span > span { font-size: 12px; }
+.admin-checkout-notice .primary-button { flex: 0 0 auto; padding: 9px 13px; font-size: 12px; }
 .admin-panel { padding: 23px; border: 1px solid #ebede8; border-radius: 16px; background: white; box-shadow: 0 4px 14px rgba(39,55,45,.03); }
 .admin-panel h2 { margin: 0 0 4px; font-size: 18px; }
 .admin-panel > p { margin: 0 0 20px; color: var(--muted); font-size: 12px; }
@@ -142,7 +145,12 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .admin-order p { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .admin-order-side { display: grid; justify-items: end; align-content: space-between; gap: 9px; }
 .admin-order-side strong { color: var(--orange); }
-.admin-order select { border: 1px solid var(--line); border-radius: 8px; padding: 7px; background: white; font-size: 12px; }
+.admin-order-actions { display: grid; justify-items: end; gap: 7px; }
+.order-status-button, .order-cancel-button { min-height: 36px; border: 1px solid transparent; border-radius: 9px; padding: 8px 12px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.order-status-button { background: var(--green); color: white; }
+.order-status-button:hover { background: #2c604d; }
+.order-cancel-button { min-height: 30px; padding: 5px 9px; border-color: #ead9d2; background: white; color: #a34f3a; font-size: 11px; }
+.order-finished-label { color: var(--muted); font-size: 11px; }
 .admin-menu-row { display: grid; grid-template-columns: 42px 1fr auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
 .admin-menu-emoji { position: relative; display: grid; place-items: center; width: 42px; height: 42px; overflow: hidden; border-radius: 11px; background: #f1eee3; font-size: 22px; }
 .admin-menu-emoji img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -192,6 +200,8 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .table-session-empty, .table-session-waiting { margin: 0; color: var(--muted); font-size: 12px; }
 .table-session-footer { min-height: 35px; padding-top: 9px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .table-session-footer .primary-button { padding: 8px 10px; font-size: 11px; }
+.table-session-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+.table-session-actions .primary-button { padding: 8px 10px; font-size: 11px; }
 .sales-controls { display: flex; align-items: center; gap: 9px; }
 .sales-date-label { color: var(--muted); font-size: 12px; }
 .sales-controls input { min-height: 38px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; background: white; color: var(--ink); }
@@ -235,6 +245,7 @@ button:disabled { cursor: not-allowed; opacity: .6; }
   .admin-shell { width: calc(100% - 26px); }
   .admin-main { padding-top: 18px; }
   .admin-panel { padding: 16px; }
+  .admin-checkout-notice { align-items: flex-start; flex-direction: column; }
   .sales-toolbar { align-items: flex-start; flex-wrap: wrap; }
   .sales-controls { flex-wrap: wrap; }
   .menu-form { grid-template-columns: 1fr 1fr; }

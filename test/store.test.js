@@ -89,6 +89,7 @@ test('requests payment, closes a table session, and opens a clean next session',
   assert.equal(currentSession.status, 'open');
   assert.equal(currentSession.orderCount, 2);
   assert.equal(currentSession.total, 2400);
+  assert.equal(store.readPublicTableSession('T01').id, currentSession.id);
 
   const checkoutRequest = store.requestTableCheckout('T01');
   assert.equal(checkoutRequest.status, 'checkout_requested');
@@ -119,6 +120,7 @@ test('requests payment, closes a table session, and opens a clean next session',
   assert.equal(nextSession.status, 'open');
   assert.equal(nextSession.orderCount, 0);
   assert.notEqual(nextSession.id, settledSession.id);
+  assert.equal(store.readPublicTableSession('T01').id, nextSession.id);
   assert.equal(store.readOrder('legacy-order').paymentStatus, 'paid');
 
   const nextOrder = store.createOrder({

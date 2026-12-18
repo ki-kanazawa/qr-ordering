@@ -57,6 +57,14 @@ app.use(session({
 }));
 app.use(express.static(path.join(__dirname, 'public')));
 
+app.get('/api/app-config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    liffId: process.env.LINE_LIFF_ID || '',
+    miniAppMode: process.env.LINE_MINI_APP_MODE === 'production' ? 'production' : 'development'
+  });
+});
+
 function apiError(res, status, message) {
   return res.status(status).json({ error: message });
 }
@@ -516,8 +524,9 @@ app.get('/api/admin/qr/:tableId', requireAdmin, async (req, res, next) => {
     const tableId = cleanText(req.params.tableId, 12);
     if (!data.settings.tableIds.includes(tableId)) return apiError(res, 404, 'テーブル番号が見つかりません。');
     const baseUrl = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-    const orderUrl = `${baseUrl}/?table=${encodeURIComponent(tableId)}`;
-    const svg = await QRCode.toString(orderUrl, { type: 'svg', margin: 2, width: 256, color: { dark: '#23352f', light: '#ffffff' } });
+    const orderUrl = new URL(process.env.LINE_MINI_APP_URL || `${baseUrl}/`);
+    orderUrl.searchParams.set('table', tableId);
+    const svg = await QRCode.toString(orderUrl.toString(), { type: 'svg', margin: 2, width: 256, color: { dark: '#23352f', light: '#ffffff' } });
     res.type('image/svg+xml').send(svg);
   } catch (error) {
     next(error);

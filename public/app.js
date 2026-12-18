@@ -15,6 +15,7 @@ const state = {
   cart: loadCart(),
   tableId: new URLSearchParams(location.search).get('table') || '',
   tableSession: null,
+  lineMiniAppMode: '',
   trackedOrderId: localStorage.getItem('table-order:last-order') || '',
   pendingOrder: null,
   toastTimer: null,
@@ -42,6 +43,17 @@ function loadOrderHistory() {
 
 function saveCart() {
   localStorage.setItem('table-order:cart', JSON.stringify(state.cart));
+}
+
+function clearCustomerSessionData() {
+  state.trackedOrderId = '';
+  localStorage.removeItem('table-order:last-order');
+  localStorage.removeItem('table-order:order-history');
+  clearInterval(state.pollTimer);
+  state.pollTimer = null;
+  state.cart = {};
+  saveCart();
+  closeCustomerOverlay();
 }
 
 function escapeHtml(value) {
@@ -89,12 +101,13 @@ function updateCustomerTableSession(tableSession) {
   const sessionChanged = Boolean(previousSessionId && tableSession.id && previousSessionId !== tableSession.id);
   state.tableSession = tableSession;
   if (tableSession.id) localStorage.setItem(storageKey, tableSession.id);
-  if ((sessionChanged || tableSession.status !== 'open') && cartQuantity() > 0) {
+  if (sessionChanged) {
+    clearCustomerSessionData();
+    showToast('新しいテーブル営業が始まったため、前回の注文履歴とカートをクリアしました。');
+  } else if (tableSession.status !== 'open' && cartQuantity() > 0) {
     state.cart = {};
     saveCart();
-    showToast(sessionChanged
-      ? '新しいテーブル営業が始まったため、未注文のカートをクリアしました。'
-      : '会計手続きに進んだため、未注文のカートをクリアしました。');
+    showToast('会計手続きに進んだため、未注文のカートをクリアしました。');
   }
   return sessionChanged;
 }
@@ -105,6 +118,13 @@ async function boot() {
     return;
   }
   try {
+    const appConfig = await api('/api/app-config');
+    if (appConfig.liffId) {
+      if (!window.liff) throw new Error('LINE MINI App SDKを読み込めませんでした。通信環境を確認して、もう一度お試しください。');
+      await window.liff.init({ liffId: appConfig.liffId });
+      state.lineMiniAppMode = appConfig.miniAppMode;
+      state.tableId = new URLSearchParams(location.search).get('table') || state.tableId;
+    }
     const data = await api(`/api/menu?table=${encodeURIComponent(state.tableId)}`);
     state.menu = data.menu;
     state.settings = data.settings;
@@ -154,6 +174,7 @@ function renderCustomer() {
         <a class="brand" href="/" aria-label="${escapeHtml(state.settings.restaurantName)} トップ"><span class="brand-mark">こ</span>${escapeHtml(state.settings.restaurantName)}</a>
         <div class="top-actions">
           <span class="table-pill">▦ ${escapeHtml(tableLabel)}</span>
+          ${state.lineMiniAppMode === 'development' ? '<span class="mini-app-badge">LINE MINI App 開発版</span>' : ''}
           ${checkoutAction}
           <button class="quiet-button" data-action="history">注文履歴</button>
         </div>
@@ -413,25 +434,39 @@ async function submitOrder() {
   }
 }
 
+function customerOrderStatus(order) {
+  if (order.status === 'cancelled') {
+    return {
+      label: 'キャンセル',
+      title: '注文はキャンセルされました',
+      message: 'ご不明な点はスタッフまでお声がけください。'
+    };
+  }
+  if (order.status === 'completed') {
+    return {
+      label: 'お渡し済み',
+      title: 'お料理をお渡ししました',
+      message: 'ご利用ありがとうございました。'
+    };
+  }
+  return {
+    label: '注文完了',
+    title: 'ご注文が完了しました',
+    message: 'お料理をお待ちください。'
+  };
+}
+
 function renderOrderStatus(order) {
   const overlay = appRoot.querySelector('#customer-overlay');
-  const sequence = ['pending', 'preparing', 'ready', 'completed'];
-  const currentIndex = sequence.indexOf(order.status);
-  const steps = [
-    ['pending', '注文受付'],
-    ['preparing', '調理中'],
-    ['ready', 'お渡し準備完了'],
-    ['completed', '受取済み']
-  ];
-  const statusMessage = order.status === 'cancelled' ? 'この注文はキャンセルされました。ご不明な点はスタッフまでお声がけください。' : `テーブル ${escapeHtml(order.tableId)} · ${escapeHtml(order.statusLabel)}`;
+  const status = customerOrderStatus(order);
   overlay.hidden = false;
   overlay.innerHTML = `
     <section class="drawer" role="dialog" aria-modal="true" aria-labelledby="order-title">
       <div class="drawer-head"><span></span><button class="icon-button" data-action="close-overlay" aria-label="閉じる">×</button></div>
       <div class="order-panel">
         <span class="order-success">${order.status === 'cancelled' ? '!' : '✓'}</span>
-        <div class="order-number"><h2 id="order-title">${order.status === 'cancelled' ? '注文はキャンセルされました' : 'ご注文ありがとうございます'}</h2><p>${statusMessage}</p><p>注文番号 ${escapeHtml(order.number)}</p></div>
-        ${order.status !== 'cancelled' ? `<div class="status-track">${steps.map(([status, label], index) => `<div class="status-step ${currentIndex >= index ? 'done' : ''}">${label}</div>`).join('')}</div>` : ''}
+        <div class="order-number"><h2 id="order-title">${status.title}</h2><p>${status.message}</p><p>テーブル ${escapeHtml(order.tableId)} · 注文番号 ${escapeHtml(order.number)}</p></div>
+        <div class="customer-order-status ${order.status === 'completed' ? 'served' : ''}">${status.label}</div>
         <div class="order-summary">
           ${order.items.map((item) => `<div class="order-summary-row"><span>${escapeHtml(item.emoji)} ${escapeHtml(item.name)} × ${item.quantity}</span><span>${money(item.price * item.quantity)}</span></div>`).join('')}
           <div class="order-summary-row total"><span>店頭払い</span><span>${money(order.total)}</span></div>
@@ -444,6 +479,15 @@ function renderOrderStatus(order) {
 async function trackOrder(orderId, open = true) {
   try {
     const { order } = await api(`/api/orders/${encodeURIComponent(orderId)}`);
+    if (order.tableId === state.tableId
+      && state.tableSession?.id
+      && order.tableSessionId
+      && order.tableSessionId !== state.tableSession.id) {
+      clearCustomerSessionData();
+      renderCustomer();
+      showToast('新しいテーブル営業が始まったため、前回の注文履歴とカートをクリアしました。');
+      return;
+    }
     state.trackedOrderId = order.id;
     localStorage.setItem('table-order:last-order', order.id);
     if (open) renderOrderStatus(order);
@@ -486,7 +530,7 @@ async function showOrderHistory() {
   list.innerHTML = orders.length ? orders.map((order) => `
     <button class="admin-order" data-action="track-order" data-id="${escapeHtml(order.id)}" style="width:100%;background:white;text-align:left">
       <span><strong>${escapeHtml(order.number)}</strong><p>テーブル ${escapeHtml(order.tableId)} · ${new Date(order.createdAt).toLocaleString('ja-JP')}<br>${order.items.map((item) => `${escapeHtml(item.name)} × ${item.quantity}`).join('、')}</p></span>
-      <span class="admin-order-side"><strong>${money(order.total)}</strong><span class="tag">${escapeHtml(order.statusLabel)}</span></span>
+      <span class="admin-order-side"><strong>${money(order.total)}</strong><span class="tag">${customerOrderStatus(order).label}</span></span>
     </button>`).join('') : '<div class="empty-state">注文履歴が見つかりません。</div>';
 }
 
@@ -534,14 +578,31 @@ function renderDashboard(data) {
   if (adminState.tab === 'menu' && !adminState.menu.length) loadAdminMenu();
   const main = document.querySelector('#admin-main');
   if (!main) return;
+  const checkoutRequestCount = adminState.tableSessions.filter((session) => session.status === 'checkout_requested').length;
   main.innerHTML = `
     <nav class="admin-tabs">
-      ${[['orders', '📋 注文管理'], ['settlement', '💴 会計・テーブル'], ['sales', '💴 売上・日次流水'], ['menu', '🍽 メニュー管理'], ['tables', '▦ テーブル・QRコード']].map(([tab, label]) => `<button class="admin-tab ${adminState.tab === tab ? 'active' : ''}" data-action="admin-tab" data-tab="${tab}">${label}</button>`).join('')}
+      ${[['orders', '📋 注文管理'], ['settlement', '💴 会計・テーブル'], ['sales', '💴 売上・日次流水'], ['menu', '🍽 メニュー管理'], ['tables', '▦ テーブル・QRコード']].map(([tab, label]) => `<button class="admin-tab ${adminState.tab === tab ? 'active' : ''}" data-action="admin-tab" data-tab="${tab}">${label}${tab === 'settlement' && checkoutRequestCount ? `<span class="admin-notification-count" aria-label="${checkoutRequestCount}件の会計依頼">${checkoutRequestCount}</span>` : ''}</button>`).join('')}
       <button class="admin-tab" style="margin-left:auto" data-action="logout">ログアウト</button>
     </nav>
+    <div id="admin-checkout-notice" aria-live="polite"></div>
     <section id="admin-panel"></section>`;
   main.querySelector('.admin-tabs').addEventListener('click', adminClick);
+  main.querySelector('#admin-checkout-notice').addEventListener('click', (event) => {
+    if (!event.target.closest('[data-action="open-checkout-notice"]')) return;
+    adminState.tab = 'settlement';
+    renderDashboard({ orders: adminState.orders, settings: adminState.settings, tableSessions: adminState.tableSessions });
+  });
+  renderAdminCheckoutNotice();
   renderAdminPanel();
+}
+
+function renderAdminCheckoutNotice() {
+  const notice = document.querySelector('#admin-checkout-notice');
+  if (!notice) return;
+  const pending = adminState.tableSessions.filter((session) => session.status === 'checkout_requested');
+  notice.innerHTML = pending.length
+    ? `<div class="admin-checkout-notice" role="status"><span><strong>お客様から会計依頼が届いています</strong><span>${pending.map((session) => `テーブル ${escapeHtml(session.tableId)} · ${money(session.total)}`).join('　')}</span></span><button class="primary-button" data-action="open-checkout-notice">会計を確認</button></div>`
+    : '';
 }
 
 function renderAdminPanel() {
@@ -578,29 +639,40 @@ function renderOrdersPanel(panel) {
     adminState.orderFilter = event.target.value;
     renderAdminPanel();
   });
-  panel.querySelectorAll('[data-action="set-order-status"]').forEach((select) => {
-    select.addEventListener('change', async (event) => {
+  panel.querySelectorAll('[data-action="set-order-status"]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const { id, status } = button.dataset;
+      if (status === 'cancelled' && !window.confirm('この注文をキャンセルしますか？')) return;
+      button.disabled = true;
       try {
-        await api(`/api/admin/orders/${encodeURIComponent(event.target.dataset.id)}`, { method: 'PATCH', body: JSON.stringify({ status: event.target.value }) });
+        await api(`/api/admin/orders/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) });
         await refreshAdmin();
-        showToast('注文状況を更新しました');
-      } catch (error) { showToast(error.message); }
+        showToast(status === 'cancelled' ? '注文をキャンセルしました' : '注文状況を更新しました');
+      } catch (error) {
+        button.disabled = false;
+        showToast(error.message);
+      }
     });
   });
 }
 
 function renderAdminOrder(order) {
   const date = new Date(order.createdAt).toLocaleString('ja-JP');
-  const statuses = [['pending', '受付待ち'], ['preparing', '調理中'], ['ready', 'お渡し準備完了'], ['completed', '受取済み'], ['cancelled', 'キャンセル']];
+  const nextStatus = {
+    pending: ['preparing', '調理を開始'],
+    preparing: ['ready', '調理完了'],
+    ready: ['completed', '受け渡し完了']
+  }[order.status];
+  const actions = nextStatus
+    ? `<button class="order-status-button" data-action="set-order-status" data-id="${escapeHtml(order.id)}" data-status="${nextStatus[0]}">${nextStatus[1]}</button><button class="order-cancel-button" data-action="set-order-status" data-id="${escapeHtml(order.id)}" data-status="cancelled">注文をキャンセル</button>`
+    : order.status === 'completed' ? '<span class="order-finished-label">対応完了</span>' : '';
   return `<article class="admin-order">
     <div><h3>${escapeHtml(order.number)} <span class="tag">${escapeHtml(order.statusLabel)}</span></h3>
       <p>テーブル ${escapeHtml(order.tableId)} · ${escapeHtml(order.customerName)} · ${date}<br>
       ${order.items.map((item) => `${escapeHtml(item.emoji)} ${escapeHtml(item.name)} × ${item.quantity}`).join('、')}
       ${order.note ? `<br>ご要望：${escapeHtml(order.note)}` : ''}</p></div>
     <div class="admin-order-side"><strong>${money(order.total)}</strong>
-      <select data-action="set-order-status" data-id="${escapeHtml(order.id)}" aria-label="注文状況を更新">
-        ${statuses.map(([value, label]) => `<option value="${value}" ${order.status === value ? 'selected' : ''}>${label}</option>`).join('')}
-      </select>
+      <div class="admin-order-actions">${actions}</div>
     </div>
   </article>`;
 }
@@ -616,7 +688,7 @@ function renderSettlementsPanel(panel) {
         const actions = session.status === 'closed'
           ? `<button class="small-button" data-action="reopen-table" data-table-id="${escapeHtml(session.tableId)}">次の営業を開始</button>`
           : session.status === 'checkout_requested'
-            ? `<button class="small-button" data-action="resume-table" data-table-id="${escapeHtml(session.tableId)}">会計依頼を取り消して注文受付を再開</button>`
+            ? `<div class="table-session-actions"><button class="primary-button" data-action="settle-table" data-table-id="${escapeHtml(session.tableId)}">入金確認・サービス終了</button><button class="small-button" data-action="resume-table" data-table-id="${escapeHtml(session.tableId)}">会計依頼を取り消して注文受付を再開</button></div>`
           : session.orderCount
             ? `<button class="primary-button" data-action="settle-table" data-table-id="${escapeHtml(session.tableId)}">入金確認・サービス終了</button>`
             : '<span class="table-session-waiting">ご注文待ち</span>';
@@ -919,8 +991,11 @@ function adminClick(event) {
   if (!button) return;
   if (button.dataset.action === 'admin-tab') {
     adminState.tab = button.dataset.tab;
-    renderAdminPanel();
-    if (adminState.tab === 'menu') loadAdminMenu();
+    renderDashboard({
+      orders: adminState.orders,
+      settings: adminState.settings,
+      tableSessions: adminState.tableSessions
+    });
   } else if (button.dataset.action === 'logout') {
     api('/api/admin/logout', { method: 'POST' }).then(() => {
       clearInterval(adminTimer);
@@ -933,10 +1008,25 @@ function adminClick(event) {
 async function refreshAdmin() {
   try {
     const data = await api('/api/admin/orders');
+    const previousRequests = new Map(adminState.tableSessions
+      .filter((session) => session.status === 'checkout_requested')
+      .map((session) => [session.tableId, session.id]));
+    const newRequests = data.tableSessions.filter((session) => (
+      session.status === 'checkout_requested' && previousRequests.get(session.tableId) !== session.id
+    ));
     adminState.orders = data.orders;
     adminState.settings = data.settings;
     adminState.tableSessions = data.tableSessions;
+    const settlementTab = document.querySelector('.admin-tabs [data-tab="settlement"]');
+    if (settlementTab) {
+      const count = data.tableSessions.filter((session) => session.status === 'checkout_requested').length;
+      settlementTab.innerHTML = `💴 会計・テーブル${count ? `<span class="admin-notification-count" aria-label="${count}件の会計依頼">${count}</span>` : ''}`;
+    }
+    renderAdminCheckoutNotice();
     if (['orders', 'settlement', 'sales'].includes(adminState.tab)) renderAdminPanel();
+    if (newRequests.length) {
+      showToast(`会計依頼：${newRequests.map((session) => `テーブル ${session.tableId}`).join('、')}`);
+    }
   } catch (error) {
     clearInterval(adminTimer);
     renderAdminLogin(error.message);
